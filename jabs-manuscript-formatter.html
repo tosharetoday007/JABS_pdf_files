@@ -45,10 +45,12 @@ button.s{background:transparent;color:var(--ac);border:1px solid var(--ac)}
 <div><label>Line spacing (1 = single)</label><input type="number" id="ls" value="1" min="0.8" step="0.05"></div>
 <div><label>Gap between journal name and volume line (pt)</label><input type="number" id="gp" value="0" min="0" max="31" step="1"></div>
 <div><label>Page header: before (pt)</label><input type="number" id="hb" value="0" min="0" step="1"></div>
-<div><label>Page header: after (pt)</label><input type="number" id="ha" value="0" min="0" step="1"></div>
+<div><label>Page header: after (pt, minus = less)</label><input type="number" id="ha" value="0" min="-16" step="1"></div>
 <div><label>Section heading: before (pt)</label><input type="number" id="sb" value="3" min="0" step="1"></div>
 <div><label>Section heading: after (pt)</label><input type="number" id="sa" value="3" min="0" step="1"></div>
 </div>
+
+<label style="margin-top:10px;font-size:13px"><input type="checkbox" id="grid" checked style="width:auto"> Keep lines level in both columns (fixed 12 pt body lines; new paragraphs are indented instead of spaced)</label>
 
 <h2>3. Extra figures and tables (optional)</h2>
 <label>Tables already inside the manuscript text are imported automatically. Use this for figures (images are not stored in the sheet) or extra tables. Placement options are the manuscript's own headings.</label>
@@ -141,11 +143,13 @@ function authors(r){
 const BLUE='0B3D91',ORG='C55A11';
 const L=D.AlignmentType.LEFT,J=D.AlignmentType.JUSTIFIED,C=D.AlignmentType.CENTER;
 const TR=o=>new D.TextRun({size:20,font:'Calibri',...o});
-const P=(t,o={})=>new D.Paragraph({alignment:o.al||J,keepNext:o.kn,spacing:{after:o.af??80,before:o.bf||0},children:Array.isArray(t)?t:[TR({text:t,size:o.sz||20,bold:o.b,italics:o.i,color:o.col})]});
+let G=false; /* true while the two-column text is built with level lines */
+const GRID=(bf=0)=>({before:bf,after:0,line:240,lineRule:D.LineRuleType.EXACT});
+const P=(t,o={})=>new D.Paragraph({alignment:o.al||J,keepNext:o.kn,widowControl:G?false:undefined,spacing:G?GRID(o.gb||0):{after:o.af??80,before:o.bf||0},children:Array.isArray(t)?t:[TR({text:t,size:o.sz||20,bold:o.b,italics:o.i,color:o.col})]});
 /* Spacing boxes: points -> twips (1 pt = 20); line spacing 1 = 240 */
 const num=(id,d)=>{const v=parseFloat($(id).value);return v>=0?v:d};
 const tw=(id,d)=>Math.round(num(id,d)*20);
-const H=(t,top)=>P(t,{b:true,sz:22,bf:top?0:tw('sb',3),af:tw('sa',3),al:L,kn:true,col:BLUE});
+const H=(t,top)=>P(t,{b:true,sz:22,bf:top?0:tw('sb',3),af:tw('sa',3),gb:top?0:240,al:L,kn:true,col:BLUE});
 const gap=n=>new D.Paragraph({spacing:{before:0,after:n,line:20,lineRule:D.LineRuleType.EXACT},run:{size:2},children:[TR({text:'',size:2})]});
 const paras=(t,o)=>t.split(/\n+/).filter(x=>x.trim()).map(x=>P(x.trim(),o));
 const lab=(l,t,sz=16)=>P([TR({text:l+': ',bold:true,size:sz}),TR({text:t,size:sz})],{al:L,af:40});
@@ -163,7 +167,7 @@ function runs(node,st={},sz=20,out=[]){
 }
 function para(el,o={}){
   const rs=runs(el,{},o.sz||20);
-  return new D.Paragraph({alignment:o.al||J,spacing:{after:o.af??80},keepNext:o.kn,children:rs});
+  return new D.Paragraph({alignment:o.al||J,spacing:G?GRID():{after:o.af??80},indent:G?{firstLine:200}:undefined,widowControl:G?false:undefined,keepNext:o.kn,children:rs});
 }
 function htmlTable(el){
   const trs=[...el.querySelectorAll('tr')],g=trs.map(r=>[...r.children].filter(c=>/^T[DH]$/.test(c.tagName)));
@@ -183,7 +187,7 @@ function body(r,blind){
     if(isHead(el)){secs.push({h:t,n:[H(t,secs.length==1&&!secs[0].n.length)]});return}
     if(blind&&/^declarations/i.test(cur.h)&&!/^(conflict|data avail)/i.test(t))return;
     if(/^H[1-6]$/.test(g)){cur.n.push(P(t,{b:true,al:L,col:BLUE}));return}
-    if(g=='UL'||g=='OL'){el.querySelectorAll('li').forEach((li,i)=>cur.n.push(new D.Paragraph({alignment:J,spacing:{after:40},indent:{left:300},children:[TR({text:(g=='OL'?(i+1)+'. ':'• ')}),...runs(li)]})));return}
+    if(g=='UL'||g=='OL'){el.querySelectorAll('li').forEach((li,i)=>cur.n.push(new D.Paragraph({alignment:J,spacing:G?GRID():{after:40},widowControl:G?false:undefined,indent:{left:300},children:[TR({text:(g=='OL'?(i+1)+'. ':'• ')}),...runs(li)]})));return}
     cur.n.push(para(el));
   });
   return{secs,w,hasDecl:secs.some(s=>/^declarations/i.test(s.h))};
@@ -231,6 +235,7 @@ async function getItems(){
 }
 
 async function build(blind){
+  G=false;
   const r=rows[$('sel').value];if(!r){say('Load a file and select a submission.');return}
   const sid=S(r,'Submission ID'),aid=$('aid').value.trim(),id=aid||sid,doi=$('doi').value.trim(),yr=$('yr').value,vol=$('vol').value,iss=$('iss').value;
   const doiUrl=doi?'https://doi.org/'+doi:'',link=$('url').value.trim()||doiUrl;
@@ -238,14 +243,15 @@ async function build(blind){
   const band=(t,sz,col,fill,acc,first,bb=0,ba=0,pad=0)=>new D.Paragraph({alignment:C,spacing:{before:bb,after:ba},border:{top:{...bd(fill,12),space:first?3:pad},bottom:acc?bd('F2A900',18):{...bd(fill,12),space:0}},shading:{type:D.ShadingType.CLEAR,fill,color:'auto'},children:[TR({text:t,bold:true,size:sz,color:col})]});
   const idLine=`(${yr}) Volume ${vol}, Issue ${iss}, Article ID: ${aid||'-'}`;
   /* Page 1 header: journal banner (editor version only), then a small gap before the title */
-  const hFirst=()=>new D.Header({children:blind?[P('',{af:0})]:[band('Journal of Allbiosolution',52,'FFFFFF',BLUE,0,1,tw('hb',0)),band(idLine,20,'FFFFFF',BLUE,1,false,0,0,Math.min(31,Math.round(num('gp',0)))),P('',{bf:tw('ha',0),af:0})]});
+  const hFirst=()=>new D.Header({children:blind?[P('',{af:0})]:[band('Journal of Allbiosolution',52,'FFFFFF',BLUE,0,1,tw('hb',0)),band(idLine,20,'FFFFFF',BLUE,1,false,0,0,Math.min(31,Math.round(num('gp',0)))),new D.Paragraph({spacing:{before:0,after:0,line:Math.max(20,Math.round((17+(parseFloat($('ha').value)||0))*20)),lineRule:D.LineRuleType.EXACT},children:[TR({text:'',size:2})]})]});
   const hRun=()=>new D.Header({children:[band(blind?`MANUSCRIPT ${sid}: CONFIDENTIAL, FOR PEER REVIEW (AUTHORS ANONYMISED)`:'JOURNAL OF ALLBIOSOLUTION '+idLine.toUpperCase(),18,blind?'333333':'FFFFFF',blind?'E7E6E6':BLUE,!blind,false,tw('hb',0),tw('ha',0))]});
   const ft=()=>new D.Footer({children:[new D.Paragraph({children:[TR({size:16,text:'Page '}),TR({size:16,children:[D.PageNumber.CURRENT]})]})]});
 
-  const type=P(S(r,'Article Type').toUpperCase(),{b:true,sz:18,al:L,af:20,bf:blind?0:100,col:ORG});
+  const type=P(S(r,'Article Type').toUpperCase(),{b:true,sz:18,al:L,af:20,bf:0,col:ORG});
   const title=P(S(r,'Title','Manuscript Title'),{b:true,sz:34,al:L,af:100,col:BLUE});
   const abs=[H('Abstract',1),...paras(plain(S(r,'Abstract').replace(/<\/p>|<br\s*\/?>/gi,'\n')).replace(/\n/g,'\n')),P([TR({text:'Keywords: ',bold:true}),TR({text:S(r,'Keywords')})],{af:0})];
   const items=await getItems(),placed=new Set();
+  G=$('grid').checked;
   const {secs,w,hasDecl}=body(r,blind),nodes=[];
   secs.forEach(s=>{
     nodes.push(...s.n);
@@ -260,6 +266,7 @@ async function build(blind){
   const rf=refs(r);
   if(rf.length)nodes.push(H('References'),...rf.map(x=>P(x,{sz:16,al:L,af:30})));
 
+  G=false;
   const margin={top:980,bottom:1100,left:1000,right:1000,header:tw('ht',18)};
   let front;
   if(blind){
