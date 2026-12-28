@@ -121,7 +121,7 @@ $('af').onclick=()=>addItem('fig');$('at').onclick=()=>addItem('tab');
 /* Authors: Authors JSON first; falls back to the older columns */
 function authors(r){
   const key=x=>x.toLowerCase().replace(/\s+/g,' ').replace(/[\s.,;]+$/,'');
-  const split=x=>String(x||'').split('|').map(cl).filter(Boolean);
+  const split=x=>String(x||'').split(/[|;]/).map(cl).filter(Boolean);
   let list=[];
   try{
     const j=JSON.parse(S(r,'Authors JSON')||'[]');
@@ -259,10 +259,19 @@ async function build(blind){
   });
   items.forEach((it,i)=>{if(!placed.has(i)&&!it.full)nodes.push(...it.nodes)});
   const full=items.filter(i=>i.full).flatMap(i=>i.nodes);
-  /* Declarations from sheet columns, only when the text has no Declarations section; placeholders skipped */
-  const decl=blind?[['Conflict of Interest','Conflicts of interest'],['Data Availability','Data availability']]
-    :[['Acknowledgements','Acknowledgement'],['Funding Source','Funding'],['Ethics Approval','Ethics approval'],['Conflict of Interest','Conflicts of interest'],['Data Availability','Data availability']];
-  if(!hasDecl)decl.forEach(([k,l])=>{const v=plain(S(r,k));if(v&&!/^\[.*\]\.?$/.test(v))nodes.push(lab(l,v,20))});
+  /* Declarations from sheet columns, only when the text has no Declarations section */
+  const decl=blind?[['Conflict of Interest','Conflict of interest'],['Data Availability','Data availability']]
+    :[['Acknowledgements','Acknowledgement'],['Conflict of Interest','Conflict of interest'],['Funding Source','Funding'],['Ethics Approval','Ethics approval'],['Data Availability','Data availability'],['Author Contributions','Author contributions']];
+  if(!hasDecl){
+    const items2=[];
+    decl.forEach(([k,l])=>{
+      let v=plain(S(r,k));
+      if(!v||/^\[.*\]\.?$/.test(v))return;
+      if(/^(nil|none|na|n\/a)\.?$/i.test(v))v='none.';
+      items2.push(P([TR({text:l+': ',bold:true}),TR({text:v})],{al:L,af:40}));
+    });
+    if(items2.length)nodes.push(H('Declarations'),...items2);
+  }
   const rf=refs(r);
   if(rf.length)nodes.push(H('References'),...rf.map(x=>P(x,{sz:16,al:L,af:30})));
 
@@ -273,7 +282,7 @@ async function build(blind){
     front=[type,title,...(S(r,'Running Title')?[P('Running title: '+S(r,'Running Title'),{sz:18,al:L})]:[]),...abs];
   }else{
     const{list,affs}=authors(r),ed=$('ed').value.trim(),ca=list.find(a=>a.c)||list[0];
-    const addr=cl(ca.addr||S(r,'Corr. Author Address')||ca.a.join('; ')),email=ca.email||S(r,'Corr. Author Email'),orcid=ca.orcid||S(r,'Corr. Author ORCID');
+    const addr=cl(ca.a[0]||ca.addr||S(r,'Corr. Author Address')),email=ca.email||S(r,'Corr. Author Email'),orcid=ca.orcid||S(r,'Corr. Author ORCID');
     const side=[
       new D.Paragraph({spacing:{after:120},children:[link?new D.ExternalHyperlink({link,children:[TR({text:'Check for updates',size:16,bold:true,color:'C55A11',underline:{}})]}):TR({text:'Check for updates',size:16,bold:true,color:'C55A11'})]}),
       ...(ed?[lab('Editor',ed)]:[]),
