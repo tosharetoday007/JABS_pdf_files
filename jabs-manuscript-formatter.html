@@ -112,8 +112,7 @@ $('aid').oninput=()=>{const a=$('aid').value.trim();if(doiAuto||!$('doi').value.
 
 function addItem(k){
   const d=document.createElement('div');d.className='it';d.dataset.k=k;
-  d.innerHTML=(k=='fig'?'<b>Figure</b><input type="file" class="f" accept="image/png,image/jpeg">':'<b>Table</b><textarea class="td" rows="4" placeholder="Paste a table copied from Word, Excel or a web page. First row = column headings."></textarea>')+
-   '<input class="cap" placeholder="Caption (without the label)"><div class="g"><select class="af">'+optsHtml()+'</select><button class="s x" style="margin:0">Remove</button></div>';
+  d.innerHTML=(k=='fig'?'<b>Figure</b><input type="file" class="f" accept="image/png,image/jpeg">':'<b>Table</b><textarea class="td" rows="4" placeholder="Paste a table copied from Word, Excel or a web page. First row = column headings."></textarea>')+'<input class="cap" placeholder="Caption (without the label)">'+(k=='tab'?'<textarea class="note" rows="2" placeholder="Table footnote / abbreviations (optional)"></textarea>':'')+'<div class="g"><select class="af">'+optsHtml()+'</select><button class="s x" style="margin:0">Remove</button></div>';
   d.querySelector('.x').onclick=()=>d.remove();$('items').appendChild(d);
 }
 $('af').onclick=()=>addItem('fig');$('at').onclick=()=>addItem('tab');
@@ -184,6 +183,9 @@ function body(r,blind){
     const t=el.textContent.replace(/[\u00a0\s]+/g,' ').trim(),cur=secs[secs.length-1],g=el.tagName;
     if(g=='TABLE'){cur.n.push(htmlTable(el),gap(60));return}
     if(!t)return;
+        let prev=el.previousElementSibling;
+    while(prev&&!prev.textContent.trim()&&prev.tagName!='TABLE')prev=prev.previousElementSibling;
+    if(prev&&prev.tagName=='TABLE'&&/^(Abbreviations:|[A-Z][A-Za-z-]{1,9}, [^;]+; [A-Z][A-Za-z-]{1,9}, )/.test(t)){cur.n.push(P(t,{sz:16,af:60}));return}
     if(isHead(el)){secs.push({h:t,n:[H(t,secs.length==1&&!secs[0].n.length)]});return}
     if(blind&&/^declarations/i.test(cur.h)&&!/^(conflict|data avail)/i.test(t))return;
     if(/^H[1-6]$/.test(g)){cur.n.push(P(t,{b:true,al:L,col:BLUE}));return}
@@ -228,7 +230,9 @@ async function getItems(){
       const tb=new D.Table({columnWidths:Array(nc).fill(cw),width:{size:cw*nc,type:W},rows:[capRow,...g.map((row,ri)=>new D.TableRow({cantSplit:true,children:Array.from({length:nc},(_,i)=>new D.TableCell({width:{size:cw,type:W},
         shading:ri?undefined:{type:D.ShadingType.CLEAR,fill:'DCE6F7',color:'auto'},
         children:[new D.Paragraph({children:[TR({text:(row[i]||'').trim(),size:16,bold:!ri,color:ri?undefined:BLUE})]})]}))}))]});
-      o.push({after,full,nodes:[tb,gap(60)]});
+            const note=el.querySelector('.note').value.trim();
+      const notes=note?[new D.Paragraph({alignment:J,spacing:{before:40,after:60},children:[TR({text:note,size:16})]})]:[];
+      o.push({after,full,nodes:[tb,...notes,gap(60)]});
     }
   }
   return o;
