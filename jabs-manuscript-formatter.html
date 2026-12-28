@@ -167,7 +167,7 @@ function runs(node,st={},sz=20,out=[]){
 }
 function para(el,o={}){
   const rs=runs(el,{},o.sz||20);
-  return new D.Paragraph({alignment:o.al||J,spacing:G?GRID():{after:o.af??80},indent:G?{firstLine:200}:undefined,widowControl:G?false:undefined,keepNext:o.kn,children:rs});
+  return new D.Paragraph({alignment:o.al||J,spacing:G?GRID():{after:o.af??80},widowControl:G?false:undefined,keepNext:o.kn,children:rs});
 }
 function htmlTable(el){
   const trs=[...el.querySelectorAll('tr')],g=trs.map(r=>[...r.children].filter(c=>/^T[DH]$/.test(c.tagName)));
