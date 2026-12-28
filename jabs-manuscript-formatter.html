@@ -311,6 +311,77 @@ async function build(blind){
   a.download=`${id}_${blind?'Blinded':'Editor'}.docx`;a.click();
   say(`Created ${a.download}: ${secs.filter(s=>s.h).length} sections, ${rf.length} references, ${items.length} extra figure/table item(s).`+(w?'\nWarning: the Full Text cell contained the article twice; the duplicate copy was removed.':''));
 }
+  /* ===== UPDATES: flush paragraphs + table/figure labels ===== */
+function para(el,o={}){
+  return new D.Paragraph({alignment:o.al||J,spacing:G?GRID():{after:o.af??80},widowControl:G?false:undefined,keepNext:o.kn,children:runs(el,{},o.sz||20)});
+}
+function htmlTable(el,note){
+  const trs=[...el.querySelectorAll('tr')],g=trs.map(r=>[...r.children].filter(c=>/^T[DH]$/.test(c.tagName)));
+  const nc=Math.max(...g.map(x=>x.length)),cw=Math.floor(4700/nc),W=D.WidthType.DXA;
+  const rws=g.map((row,ri)=>new D.TableRow({cantSplit:true,tableHeader:!ri,children:Array.from({length:nc},(_,i)=>new D.TableCell({width:{size:cw,type:W},
+    shading:ri?undefined:{type:D.ShadingType.CLEAR,fill:'DCE6F7',color:'auto'},
+    children:[new D.Paragraph({keepNext:!!note,children:row[i]?runs(row[i],{b:!ri,col:ri?undefined:BLUE},16):[]})]}))}));
+  if(note)rws.push(new D.TableRow({cantSplit:true,children:[new D.TableCell({columnSpan:nc,width:{size:cw*nc,type:W},borders:NB,
+    children:[new D.Paragraph({alignment:J,children:[TR({text:note,size:16,italics:true})]})]})]}));
+  return new D.Table({columnWidths:Array(nc).fill(cw),width:{size:cw*nc,type:W},rows:rws});
+}
+function body(r,blind){
+  const {k,w}=kids(S(r,'Full Text (HTML)'));
+  const secs=[{h:'',n:[]}],used=new Set();
+  const txt=e=>e.textContent.replace(/[\u00a0\s]+/g,' ').trim();
+  k.forEach(el=>{
+    const t=txt(el),cur=secs[secs.length-1],g=el.tagName;
+    if(used.has(el))return;
+    if(g=='TABLE'){
+      let nx=el.nextElementSibling;
+      while(nx&&!txt(nx)&&nx.tagName!='TABLE')nx=nx.nextElementSibling;
+      let note='';
+      if(nx&&nx.tagName!='TABLE'&&/^(Abbreviations:|[A-Z][A-Za-z-]{1,9}, [^;]+; [A-Z][A-Za-z-]{1,9}, )/.test(txt(nx))){note=txt(nx);used.add(nx)}
+      cur.n.push(htmlTable(el,note),gap(60));return;
+    }
+    if(!t)return;
+    if(isHead(el)){secs.push({h:t,n:[H(t,secs.length==1&&!secs[0].n.length)]});return}
+    if(blind&&/^declarations/i.test(cur.h)&&!/^(conflict|data avail)/i.test(t))return;
+    if(/^H[1-6]$/.test(g)){cur.n.push(P(t,{b:true,al:L,col:BLUE}));return}
+    if(g=='UL'||g=='OL'){el.querySelectorAll('li').forEach((li,i)=>cur.n.push(new D.Paragraph({alignment:J,spacing:G?GRID():{after:40},widowControl:G?false:undefined,indent:{left:300},children:[TR({text:(g=='OL'?(i+1)+'. ':'• ')}),...runs(li)]})));return}
+    cur.n.push(para(el));
+  });
+  return{secs,w,hasDecl:secs.some(s=>/^declarations/i.test(s.h))};
+}
+function addItem(k){
+  const d=document.createElement('div');d.className='it';d.dataset.k=k;
+  d.innerHTML=(k=='fig'?'<b>Figure</b><input type="file" class="f" accept="image/png,image/jpeg">':'<b>Table</b><textarea class="td" rows="4" placeholder="Paste a table copied from Word, Excel or a web page. First row = column headings."></textarea>')+
+   '<input class="cap" placeholder="Caption (without the label)"><textarea class="note" rows="2" placeholder="Labels / abbreviations (optional)"></textarea><div class="g"><select class="af">'+optsHtml()+'</select><button class="s x" style="margin:0">Remove</button></div>';
+  d.querySelector('.x').onclick=()=>d.remove();$('items').appendChild(d);
+}
+async function getItems(){
+  const o=[];let nf=0,nt=0;const W=D.WidthType.DXA;
+  for(const el of document.querySelectorAll('.it')){
+    const cap=el.querySelector('.cap').value.trim(),note=el.querySelector('.note').value.trim(),after=el.querySelector('.af').value,full=after=='__end';
+    const tw0=full?9906:4700;
+    const wide=(ch,span,width)=>new D.TableRow({cantSplit:true,children:[new D.TableCell({columnSpan:span,width:{size:width,type:W},borders:NB,children:ch})]});
+    const noteP=()=>new D.Paragraph({alignment:J,spacing:{before:40},children:[TR({text:note,size:16,italics:true})]});
+    const capP=(label,al)=>new D.Paragraph({alignment:al,keepNext:true,spacing:{after:60},children:[TR({text:label,bold:true,size:18}),TR({text:cap,size:18})]});
+    if(el.dataset.k=='fig'){
+      const f=el.querySelector('.f').files[0];if(!f)continue;nf++;
+      const dim=await new Promise(res=>{const im=new Image();im.onload=()=>res([im.width,im.height]);im.src=URL.createObjectURL(f)});
+      const w=full?620:295,h=Math.round(w*dim[1]/dim[0]);
+      const img=new D.Paragraph({alignment:C,keepNext:true,children:[new D.ImageRun({data:await f.arrayBuffer(),type:f.type.includes('png')?'png':'jpg',transformation:{width:w,height:h}})]});
+      const rows2=[wide([img],1,tw0),wide([capP(`Figure ${nf}. `,C)],1,tw0),...(note?[wide([noteP()],1,tw0)]:[])];
+      o.push({after,full,nodes:[new D.Table({columnWidths:[tw0],width:{size:tw0,type:W},borders:{...NB,insideHorizontal:nb,insideVertical:nb},rows:rows2}),gap(60)]});
+    }else{
+      const raw=el.querySelector('.td').value.trim();if(!raw)continue;nt++;
+      const g=parseTable(raw),nc=Math.max(...g.map(x=>x.length)),cw=Math.floor(tw0/nc);
+      const data=g.map((row,ri)=>new D.TableRow({cantSplit:true,children:Array.from({length:nc},(_,i)=>new D.TableCell({width:{size:cw,type:W},
+        shading:ri?undefined:{type:D.ShadingType.CLEAR,fill:'DCE6F7',color:'auto'},
+        children:[new D.Paragraph({keepNext:!!note,children:[TR({text:(row[i]||'').trim(),size:16,bold:!ri,color:ri?undefined:BLUE})]})]}))}));
+      const rows2=[wide([capP(`Table ${nt}. `,L)],nc,cw*nc),...data,...(note?[wide([noteP()],nc,cw*nc)]:[])];
+      o.push({after,full,nodes:[new D.Table({columnWidths:Array(nc).fill(cw),width:{size:cw*nc,type:W},rows:rows2}),gap(60)]});
+    }
+  }
+  return o;
+}
+/* ===== END OF UPDATES ===== */
 $('b1').onclick=()=>build(false).catch(e=>say('Error: '+e.message));
 $('b2').onclick=()=>build(true).catch(e=>say('Error: '+e.message));
 </script></body></html>
