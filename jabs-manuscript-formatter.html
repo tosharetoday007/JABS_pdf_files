@@ -382,6 +382,165 @@ async function getItems(){
   return o;
 }
 /* ===== END OF UPDATES ===== */
+/* ===== PLACEMENT AFTER ANY PARAGRAPH ===== */
+function posOpts(){
+  const r=rows[$('sel').value];
+  let o='<option value="__end">At end of article</option>';
+  if(!r)return o;
+  let sec='',n=0;
+  kids(S(r,'Full Text (HTML)')).k.forEach((el,i)=>{
+    const t=el.textContent.replace(/\s+/g,' ').trim();
+    if(!t)return;
+    if(isHead(el)){sec=t;o+=`<option value="p${i}">After heading: ${esc(t)}</option>`;return}
+    const label=el.tagName=='TABLE'?'(table) '+t:t;
+    o+=`<option value="p${i}">¶${++n} ${esc(sec.slice(0,18))}: ${esc(label.slice(0,55))}…</option>`;
+  });
+  return o;
+}
+function pick(){
+  const r=rows[$('sel').value];if(!r)return;
+  const t=r['Timestamp'],p=n=>String(n).padStart(2,'0');
+  $('d_re').value=t instanceof Date?`${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}`:'';
+  heads=secHeads(S(r,'Full Text (HTML)'));
+  document.querySelectorAll('select.af').forEach(s=>s.innerHTML=posOpts());
+}
+function addItem(k){
+  const d=document.createElement('div');d.className='it';d.dataset.k=k;
+  d.innerHTML=(k=='fig'?'<b>Figure</b><input type="file" class="f" accept="image/png,image/jpeg">':'<b>Table</b><textarea class="td" rows="4" placeholder="Paste a table copied from Word, Excel or a web page. First row = column headings."></textarea>')+
+   '<input class="cap" placeholder="Caption (without the label)"><textarea class="note" rows="2" placeholder="Labels / abbreviations (optional)"></textarea>'+
+   '<div class="g"><select class="af">'+posOpts()+'</select><select class="wd"><option value="col">Column width</option><option value="full">Full page width</option></select><button class="s x" style="margin:0">Remove</button></div>';
+  d.querySelector('.x').onclick=()=>d.remove();$('items').appendChild(d);
+}
+async function getItems(){
+  const o=[];let nf=0,nt=0;const W=D.WidthType.DXA;
+  for(const el of document.querySelectorAll('.it')){
+    const cap=el.querySelector('.cap').value.trim(),note=el.querySelector('.note').value.trim();
+    const after=el.querySelector('.af').value,full=el.querySelector('.wd').value=='full';
+    const tw0=full?9906:4700;
+    const wide=(ch,span,width)=>new D.TableRow({cantSplit:true,children:[new D.TableCell({columnSpan:span,width:{size:width,type:W},borders:NB,children:ch})]});
+    const noteP=()=>new D.Paragraph({alignment:J,spacing:{before:40},children:[TR({text:note,size:16,italics:true})]});
+    const capP=(label,al)=>new D.Paragraph({alignment:al,keepNext:true,spacing:{after:60},children:[TR({text:label,bold:true,size:18}),TR({text:cap,size:18})]});
+    if(el.dataset.k=='fig'){
+      const f=el.querySelector('.f').files[0];if(!f)continue;nf++;
+      const dim=await new Promise(res=>{const im=new Image();im.onload=()=>res([im.width,im.height]);im.src=URL.createObjectURL(f)});
+      const w=full?620:295,h=Math.round(w*dim[1]/dim[0]);
+      const img=new D.Paragraph({alignment:C,keepNext:true,children:[new D.ImageRun({data:await f.arrayBuffer(),type:f.type.includes('png')?'png':'jpg',transformation:{width:w,height:h}})]});
+      const rw=[wide([img],1,tw0),wide([capP(`Figure ${nf}. `,C)],1,tw0),...(note?[wide([noteP()],1,tw0)]:[])];
+      o.push({after,full,nodes:[new D.Table({columnWidths:[tw0],width:{size:tw0,type:W},borders:{...NB,insideHorizontal:nb,insideVertical:nb},rows:rw}),gap(60)]});
+    }else{
+      const raw=el.querySelector('.td').value.trim();if(!raw)continue;nt++;
+      const g=parseTable(raw),nc=Math.max(...g.map(x=>x.length)),cw=Math.floor(tw0/nc);
+      const data=g.map((row,ri)=>new D.TableRow({cantSplit:true,children:Array.from({length:nc},(_,i)=>new D.TableCell({width:{size:cw,type:W},
+        shading:ri?undefined:{type:D.ShadingType.CLEAR,fill:'DCE6F7',color:'auto'},
+        children:[new D.Paragraph({keepNext:!!note,children:[TR({text:(row[i]||'').trim(),size:16,bold:!ri,color:ri?undefined:BLUE})]})]}))}));
+      const rw=[wide([capP(`Table ${nt}. `,L)],nc,cw*nc),...data,...(note?[wide([noteP()],nc,cw*nc)]:[])];
+      o.push({after,full,nodes:[new D.Table({columnWidths:Array(nc).fill(cw),width:{size:cw*nc,type:W},rows:rw}),gap(60)]});
+    }
+  }
+  return o;
+}
+function body(r,blind){
+  const {k,w}=kids(S(r,'Full Text (HTML)'));
+  const flow=[],used=new Set();let h='',count=0,hasDecl=false;
+  const txt=e=>e.textContent.replace(/[\u00a0\s]+/g,' ').trim();
+  k.forEach((el,i)=>{
+    const t=txt(el),g=el.tagName,mark=()=>flow.push({at:i});
+    if(used.has(el)){mark();return}
+    if(g=='TABLE'){
+      let nx=el.nextElementSibling;
+      while(nx&&!txt(nx)&&nx.tagName!='TABLE')nx=nx.nextElementSibling;
+      let note='';
+      if(nx&&nx.tagName!='TABLE'&&/^(Abbreviations:|[A-Z][A-Za-z-]{1,9}, [^;]+; [A-Z][A-Za-z-]{1,9}, )/.test(txt(nx))){note=txt(nx);used.add(nx)}
+      flow.push(htmlTable(el,note),gap(60));mark();return;
+    }
+    if(!t)return;
+    if(isHead(el)){h=t;count++;if(/^declarations/i.test(t))hasDecl=true;flow.push(H(t,!flow.some(x=>x.at===undefined)));mark();return}
+    if(blind&&/^declarations/i.test(h)&&!/^(conflict|data avail)/i.test(t)){mark();return}
+    if(/^H[1-6]$/.test(g))flow.push(P(t,{b:true,al:L,col:BLUE}));
+    else if(g=='UL'||g=='OL')el.querySelectorAll('li').forEach((li,n)=>flow.push(new D.Paragraph({alignment:J,spacing:G?GRID():{after:40},widowControl:G?false:undefined,indent:{left:300},children:[TR({text:(g=='OL'?(n+1)+'. ':'• ')}),...runs(li)]})));
+    else flow.push(para(el));
+    mark();
+  });
+  return{flow,w,hasDecl,count};
+}
+async function build(blind){
+  G=false;
+  const r=rows[$('sel').value];if(!r){say('Load a file and select a submission.');return}
+  const sid=S(r,'Submission ID'),aid=$('aid').value.trim(),id=aid||sid,doi=$('doi').value.trim(),yr=$('yr').value,vol=$('vol').value,iss=$('iss').value;
+  const doiUrl=doi?'https://doi.org/'+doi:'',link=$('url').value.trim()||doiUrl;
+  const bd=(c,z)=>({style:D.BorderStyle.SINGLE,size:z,color:c,space:3});
+  const band=(t,sz,col,fill,acc,first,bb=0,ba=0,pad=0)=>new D.Paragraph({alignment:C,spacing:{before:bb,after:ba},border:{top:{...bd(fill,12),space:first?3:pad},bottom:acc?bd('F2A900',18):{...bd(fill,12),space:0}},shading:{type:D.ShadingType.CLEAR,fill,color:'auto'},children:[TR({text:t,bold:true,size:sz,color:col})]});
+  const idLine=`(${yr}) Volume ${vol}, Issue ${iss}, Article ID: ${aid||'-'}`;
+  const hFirst=()=>new D.Header({children:blind?[P('',{af:0})]:[band('Journal of Allbiosolution',52,'FFFFFF',BLUE,0,1,tw('hb',0)),band(idLine,20,'FFFFFF',BLUE,1,false,0,0,Math.min(31,Math.round(num('gp',0)))),new D.Paragraph({spacing:{before:0,after:0,line:Math.max(20,Math.round((17+(parseFloat($('ha').value)||0))*20)),lineRule:D.LineRuleType.EXACT},children:[TR({text:'',size:2})]})]});
+  const hRun=()=>new D.Header({children:[band(blind?`MANUSCRIPT ${sid}: CONFIDENTIAL, FOR PEER REVIEW (AUTHORS ANONYMISED)`:'JOURNAL OF ALLBIOSOLUTION '+idLine.toUpperCase(),18,blind?'333333':'FFFFFF',blind?'E7E6E6':BLUE,!blind,false,tw('hb',0),tw('ha',0))]});
+  const ft=()=>new D.Footer({children:[new D.Paragraph({children:[TR({size:16,text:'Page '}),TR({size:16,children:[D.PageNumber.CURRENT]})]})]});
+
+  const type=P(S(r,'Article Type').toUpperCase(),{b:true,sz:18,al:L,af:20,bf:0,col:ORG});
+  const title=P(S(r,'Title','Manuscript Title'),{b:true,sz:34,al:L,af:100,col:BLUE});
+  const abs=[H('Abstract',1),...paras(plain(S(r,'Abstract').replace(/<\/p>|<br\s*\/?>/gi,'\n'))),P([TR({text:'Keywords: ',bold:true}),TR({text:S(r,'Keywords')})],{af:0})];
+  const items=await getItems(),placed=new Set();
+  G=$('grid').checked;
+  const {flow,w,hasDecl,count}=body(r,blind);
+  const parts=[],add=(nodes,full)=>{const last=parts[parts.length-1];if(last&&last.full==full)last.n.push(...nodes);else parts.push({full,n:[...nodes]})};
+  flow.forEach(x=>{
+    if(x.at===undefined){add([x],false);return}
+    items.forEach(it=>{if(it.after=='p'+x.at){add(it.nodes,it.full);placed.add(it)}});
+  });
+  items.forEach(it=>{if(!it.full&&!placed.has(it)){add(it.nodes,false);placed.add(it)}});
+
+  const tail=[];
+  const decl=blind?[['Conflict of Interest','Conflict of interest'],['Data Availability','Data availability']]
+    :[['Acknowledgements','Acknowledgement'],['Conflict of Interest','Conflict of interest'],['Funding Source','Funding'],['Ethics Approval','Ethics approval'],['Data Availability','Data availability'],['Author Contributions','Author contributions']];
+  if(!hasDecl){
+    const d2=[];
+    decl.forEach(([k,l])=>{
+      let v=plain(S(r,k));
+      if(!v||/^\[.*\]\.?$/.test(v))return;
+      if(/^(nil|none|na|n\/a)\.?$/i.test(v))v='none.';
+      d2.push(P([TR({text:l+': ',bold:true}),TR({text:v})],{al:L,af:40}));
+    });
+    if(d2.length)tail.push(H('Declarations'),...d2);
+  }
+  const rf=refs(r);
+  if(rf.length)tail.push(H('References'),...rf.map(x=>P(x,{sz:16,al:L,af:30})));
+  if(tail.length)add(tail,false);
+
+  G=false;
+  const rest=items.filter(it=>!placed.has(it));
+  if(rest.length)add([H('Figures and Tables'),...rest.flatMap(it=>it.nodes)],true);
+
+  const margin={top:980,bottom:1100,left:1000,right:1000,header:tw('ht',18)};
+  let front;
+  if(blind){
+    front=[type,title,...(S(r,'Running Title')?[P('Running title: '+S(r,'Running Title'),{sz:18,al:L})]:[]),...abs];
+  }else{
+    const{list,affs}=authors(r),ed=$('ed').value.trim(),ca=list.find(a=>a.c)||list[0];
+    const addr=cl(ca.a[0]||ca.addr||S(r,'Corr. Author Address')),email=ca.email||S(r,'Corr. Author Email'),orcid=ca.orcid||S(r,'Corr. Author ORCID');
+    const side=[
+      new D.Paragraph({spacing:{after:120},children:[link?new D.ExternalHyperlink({link,children:[TR({text:'Check for updates',size:16,bold:true,color:'C55A11',underline:{}})]}):TR({text:'Check for updates',size:16,bold:true,color:'C55A11'})]}),
+      ...(ed?[lab('Editor',ed)]:[]),
+      ...[['Received','d_re'],['Revised','d_rv'],['Accepted','d_ac'],['Published','d_pu']].filter(([,k])=>$(k).value).map(([l,k])=>lab(l,fmt($(k).value))),
+      ...(doiUrl?[lab('DOI',doiUrl)]:[]),
+      P('',{af:60}),
+      lab('Copyright',`© ${yr} by the authors. Licensee Journal of Allbiosolution (ISSN 2605-3535). This article is an open access article distributed under the terms and conditions of the Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0) license (https://creativecommons.org/licenses/by-nc/4.0/).`)];
+    const head=[type,title,
+      P(list.flatMap((a,i)=>[TR({text:(i?', ':'')+a.n+(a.c?'*':''),bold:true}),...(a.k.length?[TR({text:a.k.join(','),superScript:true,bold:true})]:[])]),{al:L}),
+      ...affs.map((a,i)=>P([TR({text:String(i+1),superScript:true,size:18}),TR({text:a,size:18})],{al:L,af:20})),
+      P(`*Correspondence: ${ca.n}${addr?', '+addr:''}. E-mail: ${email}${orcid?'. ORCID: '+orcid:''}`,{sz:18,al:L,bf:60}),
+      ...(S(r,'Running Title')?[P('Running title: '+S(r,'Running Title'),{sz:18,al:L})]:[])];
+    const cell=(w,ch,va,mg)=>new D.TableCell({margins:mg,width:{size:w,type:D.WidthType.DXA},borders:NB,verticalAlign:va||D.VerticalAlign.TOP,children:ch});
+    front=[...head,new D.Table({columnWidths:[2300,7606],width:{size:9906,type:D.WidthType.DXA},borders:{...NB,insideHorizontal:nb,insideVertical:nb},
+      rows:[new D.TableRow({children:[cell(2300,side,D.VerticalAlign.CENTER),cell(7606,abs,0,{left:260})]})]})];
+  }
+  const line=Math.round((num('ls',1)||1)*240);
+  const doc=new D.Document({styles:{default:{document:{paragraph:{spacing:{line,lineRule:D.LineRuleType.AUTO}}}}},sections:[
+    {properties:{titlePage:!blind,page:{margin}},headers:{first:hFirst(),default:hRun()},footers:{first:ft(),default:ft()},children:front},
+    ...parts.map(p=>({properties:{type:D.SectionType.CONTINUOUS,column:p.full?undefined:{count:2,space:120},page:{margin}},headers:{default:hRun()},footers:{default:ft()},children:p.n}))]});
+  const a=document.createElement('a');a.href=URL.createObjectURL(await D.Packer.toBlob(doc));
+  a.download=`${id}_${blind?'Blinded':'Editor'}.docx`;a.click();
+  say(`Created ${a.download}: ${count} headings, ${rf.length} references, ${items.length} extra figure/table item(s).`+(w?'\nWarning: the Full Text cell contained the article twice; the duplicate copy was removed.':''));
+}
+/* ===== END OF PLACEMENT ===== */
 $('b1').onclick=()=>build(false).catch(e=>say('Error: '+e.message));
 $('b2').onclick=()=>build(true).catch(e=>say('Error: '+e.message));
 </script></body></html>
