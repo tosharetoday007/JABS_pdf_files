@@ -107,21 +107,11 @@ function pick(){
   document.querySelectorAll('.af').forEach(s=>s.innerHTML=optsHtml());
 }
 $('sel').onchange=pick;
-const DP='10.64307/allbiosolution';let doiAuto=true;
+const DP='10.64307/allbiosolution';
 const doiFor=a=>a?DP+$('dfmt').value+a:'';
-$('doi').oninput=()=>{const v=$('doi').value.trim();doiAuto=!v||v==doiFor($('aid').value.trim())};
-$('aid').oninput=()=>{if(doiAuto||!$('doi').value.trim()){$('doi').value=doiFor($('aid').value.trim());doiAuto=true}};
-$('dfmt').onchange=()=>{const a=$('aid').value.trim();if(a){$('doi').value=doiFor(a);doiAuto=true}};
-const DP='10.64307/allbiosolution';let doiAuto=true;
-const doiFor=a=>a?DP+$('dfmt').value+a:'';
-$('doi').oninput=()=>{const v=$('doi').value.trim();doiAuto=!v||v==doiFor($('aid').value.trim())};
-$('aid').oninput=()=>{if(doiAuto||!$('doi').value.trim()){$('doi').value=doiFor($('aid').value.trim());doiAuto=true}};
-$('dfmt').onchange=()=>{const a=$('aid').value.trim();if(a){$('doi').value=doiFor(a);doiAuto=true}};
-const DP='10.64307/allbiosolution';let doiAuto=true;
-const doiFor=a=>a?DP+$('dfmt').value+a:'';
-$('doi').oninput=()=>{const v=$('doi').value.trim();doiAuto=!v||v==doiFor($('aid').value.trim())};
-$('aid').oninput=()=>{if(doiAuto||!$('doi').value.trim()){$('doi').value=doiFor($('aid').value.trim());doiAuto=true}};
-$('dfmt').onchange=()=>{const a=$('aid').value.trim();if(a){$('doi').value=doiFor(a);doiAuto=true}};
+const setDoi=()=>{$('doi').value=doiFor($('aid').value.trim())};
+$('aid').oninput=setDoi;
+$('dfmt').onchange=setDoi;
 
 function addItem(k){
   const d=document.createElement('div');d.className='it';d.dataset.k=k;
