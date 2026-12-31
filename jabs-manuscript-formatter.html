@@ -28,6 +28,7 @@ button.s{background:transparent;color:var(--ac);border:1px solid var(--ac)}
 <div class="g">
 <div><label>Article ID</label><input id="aid" placeholder="O0801034"></div>
 <div><label>DOI</label><input id="doi" placeholder="auto: 10.64307/allbiosolution + Article ID"></div>
+  <div><label>DOI format</label><select id="dfmt"><option value="">Without dot: allbiosolutionO0801034</option><option value=".">With dot: allbiosolution.O0801034</option></select></div>
 <div><label>Editor</label><input id="ed"></div>
 <div><label>Volume</label><input id="vol" value="8"></div>
 <div><label>Issue</label><input id="iss" value="1"></div>
@@ -107,8 +108,20 @@ function pick(){
 }
 $('sel').onchange=pick;
 const DP='10.64307/allbiosolution';let doiAuto=true;
-$('doi').oninput=()=>{doiAuto=!$('doi').value.trim()||$('doi').value.startsWith(DP)&&$('doi').value==DP+$('aid').value.trim()};
-$('aid').oninput=()=>{const a=$('aid').value.trim();if(doiAuto||!$('doi').value.trim()){$('doi').value=a?DP+a:'';doiAuto=true}};
+const doiFor=a=>a?DP+$('dfmt').value+a:'';
+$('doi').oninput=()=>{const v=$('doi').value.trim();doiAuto=!v||v==doiFor($('aid').value.trim())};
+$('aid').oninput=()=>{if(doiAuto||!$('doi').value.trim()){$('doi').value=doiFor($('aid').value.trim());doiAuto=true}};
+$('dfmt').onchange=()=>{const a=$('aid').value.trim();if(a){$('doi').value=doiFor(a);doiAuto=true}};
+const DP='10.64307/allbiosolution';let doiAuto=true;
+const doiFor=a=>a?DP+$('dfmt').value+a:'';
+$('doi').oninput=()=>{const v=$('doi').value.trim();doiAuto=!v||v==doiFor($('aid').value.trim())};
+$('aid').oninput=()=>{if(doiAuto||!$('doi').value.trim()){$('doi').value=doiFor($('aid').value.trim());doiAuto=true}};
+$('dfmt').onchange=()=>{const a=$('aid').value.trim();if(a){$('doi').value=doiFor(a);doiAuto=true}};
+const DP='10.64307/allbiosolution';let doiAuto=true;
+const doiFor=a=>a?DP+$('dfmt').value+a:'';
+$('doi').oninput=()=>{const v=$('doi').value.trim();doiAuto=!v||v==doiFor($('aid').value.trim())};
+$('aid').oninput=()=>{if(doiAuto||!$('doi').value.trim()){$('doi').value=doiFor($('aid').value.trim());doiAuto=true}};
+$('dfmt').onchange=()=>{const a=$('aid').value.trim();if(a){$('doi').value=doiFor(a);doiAuto=true}};
 
 function addItem(k){
   const d=document.createElement('div');d.className='it';d.dataset.k=k;
